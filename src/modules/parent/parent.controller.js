@@ -111,12 +111,16 @@ export const getAllParents = async (req, res, next) => {
     const userRole = req.user?.role?.toLowerCase().replace(/[- ]/g, '_');
     let schoolId = null;
 
+    console.log(`[PARENT_CTRL] getAllParents called by user: ${JSON.stringify({ id: req.user?.id, role: req.user?.role, normalizedRole: userRole, schoolId: req.user?.schoolId })}`);
+
     if (userRole === 'superadmin') {
       schoolId = req.query.schoolId || null;
+      console.log(`[PARENT_CTRL] Superadmin - using query schoolId: ${schoolId}`);
     } else {
       schoolId = req.user.schoolId;
+      console.log(`[PARENT_CTRL] Non-superadmin - using token schoolId: ${schoolId}`);
       if (!schoolId) {
-        console.warn(`[Security] User ${req.user.email} (Role: ${userRole}) attempted to access parent list without a schoolId!`);
+        console.warn(`[PARENT_CTRL] WARNING: User ${req.user.email || req.user.id} (Role: ${userRole}) has NO schoolId in token!`);
         return res.status(200).json({
           status: 'success',
           count: 0,
@@ -126,13 +130,26 @@ export const getAllParents = async (req, res, next) => {
       }
     }
 
+    console.log(`[PARENT_CTRL] Calling parentService.getAllParents with schoolId: ${schoolId}`);
     const parents = await parentService.getAllParents(schoolId);
+    
+    console.log(`[PARENT_CTRL] Service returned ${parents.length} parents`);
+    if (parents.length > 0) {
+      console.log(`[PARENT_CTRL] First parent sample:`, JSON.stringify({
+        id: parents[0].id,
+        parentName: parents[0].parentName,
+        schoolId: parents[0].schoolId,
+        childrenCount: parents[0].children?.length || 0
+      }));
+    }
+    
     res.status(200).json({
       status: 'success',
       results: parents.length,
       data: parents,
     });
   } catch (error) {
+    console.error(`[PARENT_CTRL] Error in getAllParents:`, error.message, error.stack);
     next(error);
   }
 };

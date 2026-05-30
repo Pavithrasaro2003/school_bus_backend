@@ -190,32 +190,82 @@ export const updateFcmToken = async (id, fcmToken) => {
 };
 
 /**
- * Get all parents (Admin)
+ * Get all parents for a school admin.
+ * Strategy: parents are found via TWO paths and merged:
+ *   1. Parents whose parent.schoolId matches the admin school (includes those without students)
+ *   2. Parents who have at least one student registered at the admin school
+ *      (catches data-integrity edge cases where parent.schoolId is wrong)
+ * Children included are filtered to only show students from this school.
  */
 export const getAllParents = async (schoolId = null) => {
-  const where = {};
-  const studentWhere = {};
-  
-  if (schoolId) {
-    where.schoolId = schoolId;
-    studentWhere.schoolId = schoolId;
-  }
+  console.log(`\n[PARENTS] ===== getAllParents called | schoolId: ${schoolId} =====`);
 
-  const results = await Parent.findAll({
-    where,
-    attributes: { exclude: ['password'] },
-    include: [
-      {
+  if (!schoolId) {
+    // Superadmin: return all parents with all their children
+    console.log('[PARENTS] No schoolId filter — returning all parents (superadmin view)');
+    const all = await Parent.findAll({
+      attributes: { exclude: ['password'] },
+      include: [{
         model: Student,
         as: 'children',
         attributes: ['id', 'studentName', 'class', 'section', 'rollNo', 'schoolId'],
-        where: Object.keys(studentWhere).length > 0 ? studentWhere : undefined,
-        required: false // Keep parent even if some children logic is complex, but the top level 'where' already filters the parent
-      }
-    ]
-  });
+        required: false,
+      }],
+    });
+    console.log(`[PARENTS] Superadmin total: ${all.length}`);
+    return all;
+  }
 
-  return results;
+  // ── PATH 1: parents whose parent.schoolId = adminSchoolId ─────────────────
+  const byParentSchool = await Parent.findAll({
+    where: { schoolId },
+    attributes: { exclude: ['password'] },
+    include: [{
+      model: Student,
+      as: 'children',
+      attributes: ['id', 'studentName', 'class', 'section', 'rollNo', 'schoolId'],
+      where: { schoolId },          // only show students from THIS school
+      required: false,              // LEFT JOIN: include parents even with no students
+    }],
+  });
+  console.log(`[PARENTS] Path 1 (parent.schoolId match): ${byParentSchool.length} parents`);
+
+  // ── PATH 2: parents who have students in this school ──────────────────────
+  const byStudentSchool = await Parent.findAll({
+    attributes: { exclude: ['password'] },
+    include: [{
+      model: Student,
+      as: 'children',
+      attributes: ['id', 'studentName', 'class', 'section', 'rollNo', 'schoolId'],
+      where: { schoolId },          // filter students by this school
+      required: true,               // INNER JOIN: only parents who have students here
+    }],
+  });
+  console.log(`[PARENTS] Path 2 (student.schoolId match): ${byStudentSchool.length} parents`);
+
+  // ── Merge & deduplicate by parent id ─────────────────────────────────────
+  const seen = new Set();
+  const merged = [];
+
+  for (const p of [...byParentSchool, ...byStudentSchool]) {
+    if (!seen.has(p.id)) {
+      seen.add(p.id);
+      merged.push(p);
+    }
+  }
+
+  console.log(`[PARENTS] Final merged (deduplicated): ${merged.length} parents`);
+  if (merged.length > 0) {
+    console.log('[PARENTS] Sample first parent:', JSON.stringify({
+      id: merged[0].id,
+      parentName: merged[0].parentName,
+      schoolId: merged[0].schoolId,
+      childrenCount: merged[0].children?.length ?? 0,
+    }));
+  }
+  console.log('[PARENTS] ================================================\n');
+
+  return merged;
 };
 
 /**

@@ -95,25 +95,21 @@ You can track their journey using your existing login credentials.
     parentId: parent.id
   });
 
-  console.log('[STUDENT] Student created');
+  console.log('[STUDENT] Student created successfully:', student.id);
 
-  // 7. Only after successful Student.create, send onboarding email.
-  // 8. Wrap email sending in try/catch so email failure does not stop API success.
+  // 7. Send onboarding email — AFTER student is saved.
+  // 8. Always wrapped in isolated try/catch so email failure NEVER crashes the API.
   try {
-    console.log('[EMAIL] Sending onboarding email');
-    sendOnboardingEmail(parent, studentData, schoolName, passwordToSend)
-      .then(emailSuccess => {
-        if (emailSuccess) {
-          console.log('[EMAIL] Email sent');
-        } else {
-          console.log('[EMAIL] Email failed');
-        }
-      })
-      .catch(error => {
-        console.log('[EMAIL] Email failed:', error.message);
-      });
-  } catch (error) {
-    console.log('[EMAIL] Email failed:', error.message);
+    console.log('[EMAIL] Triggering sendOnboardingEmail for:', parent.email);
+    const emailSent = await sendOnboardingEmail(parent, studentData, schoolName, passwordToSend);
+    if (emailSent) {
+      console.log('[EMAIL] ✅ Onboarding email delivered to:', parent.email);
+    } else {
+      console.warn('[EMAIL] ⚠️ Email not delivered (check logs above). API still succeeds.');
+    }
+  } catch (emailError) {
+    // This should never happen since sendOnboardingEmail never throws, but guard anyway
+    console.error('[EMAIL] ❌ Unexpected email error (non-fatal):', emailError.message);
   }
 
   const encodedMsg = encodeURIComponent(whatsappMessage.trim());
